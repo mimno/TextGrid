@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TextGrid</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: control rail on the left, the document grid fills the rest, a reading pane slides over its right edge. */
+:root {
+  --bg: #eef0f3; --panel: #ffffff; --fg: #1b2230; --muted: #5d6676; --line: #d5d9e0;
+  --accent: #2f5bd3; --cell-dim: #d9dce2; --grid-bg: #f7f8fa; --mark: #e8a200; --other: #a3a9b3;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151c; --panel: #181d26; --fg: #e3e7ee; --muted: #8c95a5; --line: #2a313d;
+  --accent: #7c9cff; --cell-dim: #262c36; --grid-bg: #0d1016; --mark: #ffc940; --other: #5d6470; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11151c; --panel: #181d26; --fg: #e3e7ee; --muted: #8c95a5; --line: #2a313d;
+  --accent: #7c9cff; --cell-dim: #262c36; --grid-bg: #0d1016; --mark: #ffc940; --other: #5d6470; color-scheme: dark }
+
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 14px; overflow: hidden; }
+.app { height: 100%; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+aside.rail {
+  background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+  padding-block: 18px 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+h1 { font-family: var(--f-display); font-weight: 600; font-size: 22px; line-height: 1.15; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); font-size: 12.5px; line-height: 1.45; margin: 6px 0 0; }
+.stats { font-family: var(--f-mono); font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.label { font-family: var(--f-display); font-weight: 600; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.modes { display: grid; gap: 2px; }
+.modes label { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; line-height: 1.3; }
+.modes label:hover { background: var(--bg); }
+.modes input { accent-color: var(--accent); margin: 0; }
+.modes .hint { color: var(--muted); font-size: 12px; display: block; }
+.modes label:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+input[type="search"] { width: 100%; box-sizing: border-box; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+input[type="search"]:focus-visible, button:focus-visible, .modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.searchmeta { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.3em; font-variant-numeric: tabular-nums; }
+.range { display: grid; grid-template-columns: 4.5em 1fr; gap: 8px; align-items: center; font-family: var(--f-mono); font-size: 12px; }
+.range input { width: 100%; accent-color: var(--accent); }
+.filter + .filter { margin-top: 10px; }
+.filter .fname { font-size: 12.5px; margin-bottom: 4px; }
+.legend { display: grid; gap: 2px; font-size: 12.5px; }
+.legend .item { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 5px; cursor: pointer; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.legend .item:hover, .legend .item.on { background: var(--bg); }
+.legend .item.on { box-shadow: inset 0 0 0 1px var(--accent); }
+.legend .sw { width: 12px; height: 12px; border-radius: 3px; }
+.legend .n { color: var(--muted); font-family: var(--f-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.legend .group { font-family: var(--f-display); font-weight: 600; font-size: 12px; margin: 8px 0 2px 6px; color: var(--muted); }
+.ramp { height: 12px; border-radius: 3px; }
+.ramp-ticks { display: flex; justify-content: space-between; font-family: var(--f-mono); font-size: 11px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.legend-note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 6px 0 0; }
+.hist { display: flex; align-items: flex-end; gap: 1px; height: 46px; margin-top: 8px; }
+.hist div { flex: 1; background: var(--mark); border-radius: 1px 1px 0 0; min-height: 1px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.check input { accent-color: var(--accent); margin: 0; }
+.foot { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-top: auto; }
+
+main { position: relative; min-width: 0; background: var(--grid-bg); }
+canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.zoom { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 4px; }
+.zoom button { width: 32px; height: 32px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 6px; font: 500 16px var(--f-mono); cursor: pointer; }
+.zoom button:hover { border-color: var(--accent); }
+.tip { position: absolute; pointer-events: none; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 12.5px; line-height: 1.45; }
+.tip .ttl, .reader .ttl { font-weight: 600; margin-bottom: 3px; }
+.meta { font-family: var(--f-mono); font-size: 11px; color: var(--muted); display: flex; gap: 4px 10px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; }
+.chip i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: none; }
+.reader { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100%); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px rgb(0 0 0 / .12); overflow-y: auto; padding-block: calc(18px + env(safe-area-inset-top, 0px)) 24px; padding-left: 20px; padding-right: max(20px, env(safe-area-inset-right, 0px)); box-sizing: border-box; }
+.reader h2 { font-family: var(--f-display); font-weight: 600; font-size: 17px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.reader p { line-height: 1.6; font-size: 14px; max-width: 65ch; }
+.reader mark { background: color-mix(in srgb, var(--mark) 45%, transparent); color: inherit; border-radius: 2px; }
+.reader .close { position: sticky; top: 0; float: right; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 8px; }
+.reader h3 { font-family: var(--f-display); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 22px 0 8px; }
+.nbrs { display: grid; gap: 6px; }
+.nbrs button { text-align: left; border: 1px solid var(--line); background: none; color: var(--fg); border-radius: 6px; padding: 7px 9px; cursor: pointer; font: inherit; font-size: 12.5px; line-height: 1.4; }
+.nbrs button:hover { border-color: var(--accent); }
+.nbrs .dir { font-family: var(--f-mono); color: var(--muted); }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-family: var(--f-mono); padding: 24px; text-align: center; line-height: 1.5; }
+
+@media (max-width: 760px) {
+  body { overflow: auto; }
+  .app { grid-template-columns: 1fr; grid-template-rows: 70vh auto; height: auto; }
+  aside.rail { border-right: 0; border-top: 1px solid var(--line); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  main { order: -1; }
+}
+@media (prefers-reduced-motion: no-preference) { .reader { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(24px); opacity: .6; } } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div>
+      <h1 id="title">TextGrid</h1>
+      <p class="sub" id="desc" hidden></p>
+      <div class="stats" id="stats"></div>
+    </div>
+    <section>
+      <p class="label">Color by</p>
+      <div class="modes" id="modes"></div>
+    </section>
+    <section>
+      <p class="label"><label for="q">Search texts</label></p>
+      <input type="search" id="q" placeholder="word or phrase" autocomplete="off">
+      <div class="searchmeta" id="qmeta"></div>
+    </section>
+    <section id="filters-sec" hidden>
+      <p class="label">Show only</p>
+      <div id="filters"></div>
+    </section>
+    <section>
+      <p class="label" id="legend-title">Legend</p>
+      <div id="legend" class="legend"></div>
+    </section>
+    <section id="labels-sec">
+      <label class="check"><input type="checkbox" id="labels" checked> Show topic labels on grid</label>
+    </section>
+    <p class="foot">Scroll or pinch to zoom, drag to pan; zoom in far enough and cells show their text. Hover a cell to preview it, click to read the full text; arrow keys then step to neighboring cells. Click a legend entry to highlight it.</p>
+  </aside>
+  <main id="main">
+    <canvas id="cv" aria-label="Grid of documents, colored by the selected attribute"></canvas>
+    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit grid">⤢</button></div>
+    <div class="tip" id="tip" hidden></div>
+    <div class="reader" id="reader" hidden></div>
+    <div class="loading" id="loading">Loading…</div>
+  </main>
+</div>
+
+<script src="data.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const PAL = ["#4e79a7","#f28e2b","#e15759","#76b7b2","#59a14f","#edc948","#b07aa1","#ff9da7","#9c755f","#3fa9d6","#8f9a2b","#d4508f","#6b5bd6","#c9862a","#2f8f6f","#a33b3b"];
+const VIR = ["#440154","#482878","#3e4989","#31688e","#26828e","#1f9e89","#35b779","#6ece58","#b5de2b","#fde725"];
+const MAG = ["#1c1044","#4f127b","#812581","#b5367a","#e55064","#fb8761","#fec287","#fcfdbf"];
+
+let D, N, W, H, X, Y, cellIndex, docText, cellLum, modes, labelSets = [];
+const loadedChunks = {};
+const state = { mode: null, q: "", matches: null, focus: null, ranges: {}, hover: -1, sel: -1, labels: true };
+const view = { s: 1, tx: 0, ty: 0 };
+const cv = $("cv"), ctx = cv.getContext("2d");
+const img = document.createElement("canvas"), ictx = img.getContext("2d");
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? String(v) : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toPrecision(3))) : String(v);
+
+// ---- colors ---------------------------------------------------------------------------------------
+const hexToRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const rgb = a => `rgb(${a.map(v => Math.round(Math.max(0, Math.min(255, v)))).join(",")})`;
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const mkRamp = stops => { const S = stops.map(hexToRgb); return t => { t = Math.max(0, Math.min(1, t)) * (S.length - 1); const i = Math.min(S.length - 2, Math.floor(t)); return mix(S[i], S[i + 1], t - i); }; };
+const viridis = mkRamp(VIR), magma = mkRamp(MAG);
+const pal = c => hexToRgb(PAL[c % PAL.length]);
+
+// shades of the parent topic's color for each fine topic
+function childColors(level) {
+  const out = [], kids = {};
+  level.parent.forEach((p, c) => (kids[p] ||= []).push(c));
+  for (const [p, list] of Object.entries(kids)) {
+    const base = pal(+p);
+    list.forEach((c, j) => {
+      const t = list.length === 1 ? .5 : j / (list.length - 1);
+      out[c] = t < .5 ? mix(base, [20, 24, 34], (.5 - t) * .7) : mix(base, [255, 255, 255], (t - .5) * .8);
+    });
+  }
+  return out;
+}
+
+// continuous values are colored by rank, so skewed distributions still use the whole ramp
+function quantiles(vals) {
+  const idx = [], v = [];
+  vals.forEach((x, i) => { if (x != null) { idx.push(i); v.push(x); } });
+  const sorted = v.slice().sort((a, b) => a - b), rank = new Float32Array(vals.length).fill(NaN);
+  const m = sorted.length;
+  const pos = x => { let lo = 0, hi = m; while (lo < hi) { const mid = (lo + hi) >> 1; sorted[mid] < x ? lo = mid + 1 : hi = mid; } return lo; };
+  idx.forEach((i, j) => rank[i] = m > 1 ? pos(v[j]) / (m - 1) : .5);
+  return { rank, at: q => sorted[Math.min(m - 1, Math.max(0, Math.round(q * (m - 1))))] };
+}
+
+// ---- color modes, built from what the data file contains ------------------------------------------
+function buildModes() {
+  const M = [];
+  D.topics.forEach((lv, li) => {
+    const sizes = new Array(lv.names.length).fill(0); lv.labels.forEach(c => sizes[c]++);
+    const colors = lv.parent ? childColors(lv) : lv.names.map((_, c) => pal(c));
+    M.push({ id: `topic${li}`, name: lv.name, hint: `${lv.names.length} clusters` + (lv.parent ? ", shaded within broad topics" : ""),
+      kind: "topic", level: lv, sizes, value: i => lv.labels[i], color: i => colors[lv.labels[i]], colors });
+  });
+  D.fields.forEach((f, fi) => {
+    if (f.kind === "label") return;
+    const base = { id: `field${fi}`, name: f.name, field: f, value: i => f.values[i] };
+    if (f.kind === "categorical") {
+      const other = f.categories.indexOf("Other") === f.categories.length - 1 ? f.categories.length - 1 : -1;
+      const sizes = new Array(f.categories.length).fill(0); f.values.forEach(c => c != null && sizes[c]++);
+      const colors = f.categories.map((_, c) => c === other ? hexToRgb(css("--other")) : pal(c));
+      M.push({ ...base, kind: "categorical", hint: `${f.categories.length - (other >= 0 ? 1 : 0)} most common values` + (other >= 0 ? " + other" : ""),
+        sizes, colors, color: i => f.values[i] == null ? null : colors[f.values[i]] });
+    } else {
+      const q = quantiles(f.values), distinct = [...new Set(f.values.filter(v => v != null))].sort((a, b) => a - b);
+      const lo = distinct[0], hi = distinct[distinct.length - 1];
+      const ord = f.kind === "ordinal", t = v => ord ? (hi > lo ? (v - lo) / (hi - lo) : .5) : NaN;
+      M.push({ ...base, kind: f.kind, distinct, q, hint: `${fmt(lo)}–${fmt(hi)}`,
+        color: i => f.values[i] == null ? null : viridis(ord ? t(f.values[i]) : q.rank[i]), colorOf: v => viridis(t(v)) });
+    }
+  });
+  M.push({ id: "search", name: "Search matches", hint: "texts containing your search", kind: "search",
+    color: i => state.matches && state.matches[i] ? hexToRgb(css("--mark")) : null });
+  const wq = quantiles(D.words);
+  M.push({ id: "words", name: "Length", hint: "words per text", kind: "continuous", q: wq, ramp: viridis, color: i => viridis(wq.rank[i]) });
+  const dq = quantiles(D.disp);
+  M.push({ id: "disp", name: "Grid displacement", hint: "how far each text moved from its 2D map position to its cell", kind: "continuous", q: dq, ramp: magma,
+    color: i => magma(dq.rank[i]) });
+  return M;
+}
+const modeById = id => modes.find(m => m.id === id);
+
+function isActive(i) {
+  for (const [fi, [a, b]] of Object.entries(state.ranges)) {
+    const v = D.fields[fi].values[i]; if (v == null || v < a || v > b) return false;
+  }
+  if (state.focus) { const [id, v] = state.focus; if (modeById(id).value(i) !== v) return false; }
+  return true;
+}
+
+// The whole grid is one small image (a pixel per cell) drawn scaled up, so drawing cost does
+// not depend on the number of documents.
+function paint() {
+  const m = modeById(state.mode), data = ictx.createImageData(W, H), px = new Uint32Array(data.data.buffer);
+  const dim = hexToRgb(css("--cell-dim")), pack = c => (255 << 24) | (Math.round(c[2]) << 16) | (Math.round(c[1]) << 8) | Math.round(c[0]);
+  const dimPx = pack(dim);
+  for (let i = 0; i < N; i++) {
+    const c = isActive(i) ? m.color(i) : null;
+    cellLum[i] = c ? (.299 * c[0] + .587 * c[1] + .114 * c[2]) / 255 : -1;
+    px[Y[i] * W + X[i]] = c ? pack(c.map(v => Math.max(0, Math.min(255, v)))) : dimPx;
+  }
+  ictx.putImageData(data, 0, 0);
+  draw();
+}
+
+// ---- drawing ---------------------------------------------------------------------------------------
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+function fit() {
+  const r = cv.getBoundingClientRect(), pad = 24;
+  view.s = Math.max(.05, Math.min((r.width - pad * 2) / W, (r.height - pad * 2) / H));
+  view.tx = (r.width - W * view.s) / 2; view.ty = (r.height - H * view.s) / 2;
+  draw();
+}
+function draw() {
+  if (!D) return;
+  const r = cv.getBoundingClientRect(), s = view.s, bg = css("--grid-bg");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, r.width, r.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, view.tx, view.ty, W * s, H * s);
+  if (s >= 6) { // thin gaps between cells once they are big enough to tell apart
+    const g = Math.min(1.5, s * .08);
+    const x0 = Math.max(0, Math.floor(-view.tx / s)), x1 = Math.min(W, Math.ceil((r.width - view.tx) / s));
+    const y0 = Math.max(0, Math.floor(-view.ty / s)), y1 = Math.min(H, Math.ceil((r.height - view.ty) / s));
+    ctx.fillStyle = bg;
+    for (let x = x0; x <= x1; x++) ctx.fillRect(view.tx + x * s - g / 2, view.ty + y0 * s, g, (y1 - y0) * s);
+    for (let y = y0; y <= y1; y++) ctx.fillRect(view.tx + x0 * s, view.ty + y * s - g / 2, (x1 - x0) * s, g);
+  }
+  if (s >= TEXT_ZOOM) drawCellText(r);
+  ctx.strokeStyle = css("--fg"); ctx.lineWidth = 2;
+  for (const i of [state.sel, state.hover]) if (i >= 0) ctx.strokeRect(view.tx + X[i] * s - 1, view.ty + Y[i] * s - 1, s + 2, s + 2);
+  if (state.labels && s < TEXT_ZOOM) drawLabels();
+}
+
+// Zoomed in far enough, each cell shows the start of its text (its title, if the data has one).
+const TEXT_ZOOM = 64, wrapCache = new Map();
+function drawCellText(r) {
+  const s = view.s, pad = Math.max(4, s * .07), fs = Math.max(10, Math.min(14, s / 10)), lh = fs * 1.25;
+  const maxLines = Math.floor((s - 2 * pad) / lh), width = s - 2 * pad;
+  if (maxLines < 1) return;
+  const x0 = Math.max(0, Math.floor(-view.tx / s)), x1 = Math.min(W, Math.ceil((r.width - view.tx) / s));
+  const y0 = Math.max(0, Math.floor(-view.ty / s)), y1 = Math.min(H, Math.ceil((r.height - view.ty) / s));
+  ctx.font = `400 ${fs}px "IBM Plex Sans", system-ui, sans-serif`;
+  ctx.textAlign = "left"; ctx.textBaseline = "top";
+  const tf = titleField(), dimText = css("--muted");
+  const key = `${fs}|${Math.round(width)}|${maxLines}`;
+  if (wrapCache.key !== key) { wrapCache.clear(); wrapCache.key = key; }
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = cellIndex[y * W + x]; if (i < 0) continue;
+    let lines = wrapCache.get(i);
+    if (!lines) {
+      const text = tf >= 0 && D.fields[tf].values[i] ? D.fields[tf].values[i] : D.snippet[i];
+      lines = []; let line = "";
+      for (const w of text.split(" ")) {
+        const t = line ? line + " " + w : w;
+        if (ctx.measureText(t).width <= width) { line = t; continue; }
+        if (line) lines.push(line);
+        line = w;
+        if (lines.length === maxLines) break;
+      }
+      if (lines.length < maxLines && line) lines.push(line);
+      if (lines.length === maxLines && lines.join(" ").length < text.length) lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, "…");
+      wrapCache.set(i, lines);
+    }
+    const L = cellLum[i];
+    ctx.fillStyle = L < 0 ? dimText : L > .55 ? "rgba(15,18,25,.88)" : "rgba(255,255,255,.94)";
+    ctx.save(); ctx.beginPath(); ctx.rect(view.tx + x * s, view.ty + y * s, s, s); ctx.clip();
+    lines.forEach((ln, j) => ctx.fillText(ln, view.tx + x * s + pad, view.ty + y * s + pad + j * lh));
+    ctx.restore();
+  }
+}
+
+// label anchor for each cluster: the member cell nearest the cluster's mean position
+function computeLabels() {
+  labelSets = D.topics.map(lv => {
+    const k = lv.names.length, sx = new Float64Array(k), sy = new Float64Array(k), n = new Float64Array(k);
+    for (let i = 0; i < N; i++) { const c = lv.labels[i]; sx[c] += X[i]; sy[c] += Y[i]; n[c]++; }
+    const best = new Int32Array(k).fill(-1), bd = new Float64Array(k).fill(Infinity);
+    for (let i = 0; i < N; i++) { const c = lv.labels[i], d = (X[i] - sx[c] / n[c]) ** 2 + (Y[i] - sy[c] / n[c]) ** 2; if (d < bd[c]) { bd[c] = d; best[c] = i; } }
+    return [...best].map((i, c) => ({ c, n: n[c], x: X[i] + .5, y: Y[i] + .5, text: lv.names[c].split(", ").slice(0, 2).join(" · ") }))
+      .sort((a, b) => b.n - a.n);
+  });
+}
+function drawLabels() {
+  if (!labelSets.length) return;
+  // the finest level whose clusters are wide enough on screen to carry a label
+  let li = 0;
+  for (let l = labelSets.length - 1; l >= 0; l--) { if (Math.sqrt(N / labelSets[l].length) * view.s > 130) { li = l; break; } }
+  const r = cv.getBoundingClientRect(), placed = [], fs = 12.5;
+  ctx.font = `600 ${fs}px "IBM Plex Sans Condensed", "Arial Narrow", sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const panel = css("--panel"), fg = css("--fg");
+  for (const L of labelSets[li]) {
+    const px = view.tx + L.x * view.s, py = view.ty + L.y * view.s, w = ctx.measureText(L.text).width + 12, h = 20;
+    const box = [px - w / 2, py - h / 2, w, h];
+    if (box[0] < 4 || box[1] < 4 || box[0] + w > r.width - 4 || box[1] + h > r.height - 4) continue; // only fully visible labels
+    if (placed.some(b => box[0] < b[0] + b[2] + 4 && b[0] < box[0] + w + 4 && box[1] < b[1] + b[3] + 2 && b[1] < box[1] + h + 2)) continue;
+    placed.push(box);
+    ctx.fillStyle = panel; ctx.globalAlpha = .88;
+    ctx.beginPath(); ctx.roundRect(...box, 4); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fillStyle = fg; ctx.fillText(L.text, px, py + .5);
+  }
+}
+
+// ---- side panel ------------------------------------------------------------------------------------
+function renderModes() {
+  $("modes").innerHTML = "";
+  for (const m of modes) {
+    const l = document.createElement("label");
+    l.innerHTML = `<input type="radio" name="mode" id="m-${m.id}" value="${m.id}"><span><span class="mname"></span><span class="hint"></span></span>`;
+    l.querySelector(".mname").textContent = m.name; l.querySelector(".hint").textContent = m.hint;
+    l.querySelector("input").checked = m.id === state.mode;
+    $("modes").append(l);
+  }
+}
+function renderFilters() {
+  const F = $("filters"); F.innerHTML = "";
+  D.fields.forEach((f, fi) => {
+    if (f.kind !== "ordinal") return;
+    const vals = [...new Set(f.values.filter(v => v != null))].sort((a, b) => a - b);
+    if (vals.length < 2) return;
+    const div = document.createElement("div"); div.className = "filter";
+    div.innerHTML = `<div class="fname"></div>
+      <div class="range"><span id="f${fi}a-l">${fmt(vals[0])}</span><input type="range" id="f${fi}a" min="0" max="${vals.length - 1}" value="0" aria-label="${esc(f.name)} from"></div>
+      <div class="range"><span id="f${fi}b-l">${fmt(vals[vals.length - 1])}</span><input type="range" id="f${fi}b" min="0" max="${vals.length - 1}" value="${vals.length - 1}" aria-label="${esc(f.name)} to"></div>`;
+    div.querySelector(".fname").textContent = f.name;
+    F.append(div);
+    const A = div.querySelector(`#f${fi}a`), B = div.querySelector(`#f${fi}b`);
+    const upd = which => {
+      let a = +A.value, b = +B.value;
+      if (a > b) { if (which === "a") B.value = b = a; else A.value = a = b; }
+      $(`f${fi}a-l`).textContent = fmt(vals[a]); $(`f${fi}b-l`).textContent = fmt(vals[b]);
+      if (a === 0 && b === vals.length - 1) delete state.ranges[fi]; else state.ranges[fi] = [vals[a], vals[b]];
+      paint();
+    };
+    A.addEventListener("input", () => upd("a")); B.addEventListener("input", () => upd("b"));
+  });
+  $("filters-sec").hidden = !F.children.length;
+}
+function legendItem(color, text, n, v) {
+  const b = document.createElement("button"), on = state.focus && state.focus[0] === state.mode && state.focus[1] === v;
+  b.className = "item" + (on ? " on" : "");
+  b.setAttribute("aria-pressed", on);
+  b.innerHTML = `<span class="sw" style="background:${color}"></span><span></span><span class="n">${n.toLocaleString()}</span>`;
+  b.children[1].textContent = text;
+  b.onclick = () => { state.focus = on ? null : [state.mode, v]; renderLegend(); paint(); };
+  return b;
+}
+function rampLegend(L, m, note) {
+  const ramp = m.ramp || viridis, stops = [...Array(11)].map((_, j) => rgb(ramp(j / 10))).join(",");
+  const ticks = [0, .25, .5, .75, 1].map(t => fmt(m.q.at(t)));
+  L.innerHTML = `<div class="ramp" style="background:linear-gradient(90deg,${stops})"></div><div class="ramp-ticks">${ticks.map(t => `<span>${t}</span>`).join("")}</div><p class="legend-note">${note}</p>`;
+}
+function renderLegend() {
+  const L = $("legend"), m = modeById(state.mode); L.innerHTML = "";
+  $("legend-title").textContent = m.name;
+  if (m.kind === "topic") {
+    const lv = m.level;
+    if (lv.parent) {
+      const top = D.topics[0];
+      top.names.forEach((nm, p) => {
+        const kids = lv.parent.map((pp, c) => pp === p ? c : -1).filter(c => c >= 0);
+        if (!kids.length) return;
+        const g = document.createElement("div"); g.className = "group"; g.textContent = nm.split(", ").slice(0, 2).join(" · "); L.append(g);
+        kids.forEach(c => L.append(legendItem(rgb(m.colors[c]), lv.names[c], m.sizes[c], c)));
+      });
+    } else lv.names.forEach((nm, c) => L.append(legendItem(rgb(m.colors[c]), nm, m.sizes[c], c)));
+  } else if (m.kind === "categorical") {
+    m.field.categories.forEach((nm, c) => L.append(legendItem(rgb(m.colors[c]), nm, m.sizes[c], c)));
+  } else if (m.kind === "ordinal" && m.distinct.length <= 40) {
+    const counts = new Map(); m.field.values.forEach(v => v != null && counts.set(v, (counts.get(v) || 0) + 1));
+    m.distinct.forEach(v => L.append(legendItem(rgb(m.colorOf(v)), fmt(v), counts.get(v), v)));
+  } else if (m.kind === "ordinal" || m.kind === "numeric") {
+    rampLegend(L, m, m.kind === "numeric" ? "Colored by rank, so each band of the ramp holds the same number of texts. Ticks show the value at each quarter." : "Ticks show the value at each quarter of the texts.");
+  } else if (m.id === "words") {
+    rampLegend(L, m, "Words per text, colored by rank. Very short entries are often placeholders or truncated.");
+  } else if (m.id === "disp") {
+    rampLegend(L, m, "Distance, in cells, between where the 2D map put each text and the cell it was given. Bright regions were stretched or squeezed most to fill the grid.");
+  } else if (m.kind === "search") {
+    if (!state.matches) { L.innerHTML = `<p class="legend-note">Type a word or phrase in the search box. Matching texts are highlighted and everything else is greyed out.</p>`; return; }
+    searchLegend(L);
+  }
+}
+// share of matches across the first ordinal field (e.g. year) if there is one, otherwise across broad topics
+function searchLegend(L) {
+  const of = D.fields.findIndex(f => f.kind === "ordinal");
+  let n = 0; for (let i = 0; i < N; i++) n += state.matches[i];
+  if (of >= 0) {
+    const f = D.fields[of], vals = [...new Set(f.values.filter(v => v != null))].sort((a, b) => a - b), tot = new Map(), hit = new Map();
+    for (let i = 0; i < N; i++) { const v = f.values[i]; if (v == null) continue; tot.set(v, (tot.get(v) || 0) + 1); if (state.matches[i]) hit.set(v, (hit.get(v) || 0) + 1); }
+    const share = vals.map(v => (hit.get(v) || 0) / tot.get(v)), mx = Math.max(...share, 1e-9);
+    L.innerHTML = `<div class="hist">${share.map((s, j) => `<div style="height:${100 * s / mx}%" title="${fmt(vals[j])}: ${hit.get(vals[j]) || 0} of ${tot.get(vals[j])}"></div>`).join("")}</div>
+      <div class="ramp-ticks"><span>${fmt(vals[0])}</span><span>${fmt(vals[vals.length - 1])}</span></div>
+      <p class="legend-note">Share of each ${esc(f.name)}'s texts that match (peak ${(mx * 100).toFixed(1)}%).</p>`;
+  } else if (D.topics.length) {
+    const lv = D.topics[0], k = lv.names.length, tot = new Array(k).fill(0), hit = new Array(k).fill(0);
+    for (let i = 0; i < N; i++) { tot[lv.labels[i]]++; hit[lv.labels[i]] += state.matches[i]; }
+    const order = [...Array(k).keys()].sort((a, b) => hit[b] / tot[b] - hit[a] / tot[a]).slice(0, 8);
+    L.innerHTML = `<p class="legend-note">Topics with the highest share of matches:</p>`;
+    order.forEach(c => {
+      if (!hit[c]) return;
+      const pct = 100 * hit[c] / tot[c];
+      L.append(legendItemStatic(rgb(pal(c)), lv.names[c], `${pct < 10 ? pct.toFixed(1) : pct.toFixed(0)}%`));
+    });
+  }
+}
+function legendItemStatic(color, text, right) {
+  const d = document.createElement("div"); d.className = "item"; d.style.cursor = "default";
+  d.innerHTML = `<span class="sw" style="background:${color}"></span><span></span><span class="n">${right}</span>`;
+  d.children[1].textContent = text; return d;
+}
+
+// ---- texts, loaded a file at a time ------------------------------------------------------------------
+async function unpack(b64) {
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return JSON.parse(await new Response(stream).text());
+}
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = ok; s.onerror = () => fail(new Error(`Could not load ${src}`));
+    document.head.append(s);
+  });
+}
+function loadChunk(c) {
+  return loadedChunks[c] ||= (async () => {
+    await loadScript(`texts/${String(c).padStart(3, "0")}.js`);
+    const { docs, texts } = await unpack(window.TEXTGRID_TEXTS[c]);
+    delete window.TEXTGRID_TEXTS[c];
+    docs.forEach((d, j) => docText[d] = texts[j]);
+  })();
+}
+async function textOf(i) { if (docText[i] == null) await loadChunk(D.chunkOf[i]); return docText[i]; }
+
+// ---- details --------------------------------------------------------------------------------------
+const titleField = () => D.fields.findIndex(f => f.kind === "label");
+function topicChip(i) {
+  if (!D.topics.length) return "";
+  const lv = D.topics[0], c = lv.labels[i];
+  return `<span class="chip"><i style="background:${PAL[c % PAL.length]}"></i>${esc(lv.names[c].split(", ")[0])}</span>`;
+}
+function fieldBits(i, withLabels) {
+  return D.fields.map(f => {
+    const v = f.values[i]; if (v == null || v === "") return "";
+    if (f.kind === "label") return withLabels ? `<span>${esc(f.name)}: ${esc(v)}</span>` : "";
+    return `<span>${esc(f.kind === "categorical" ? f.categories[v] : fmt(v))}</span>`;
+  }).join("");
+}
+function showTip(ev, i) {
+  const t = $("tip");
+  if (i < 0) { t.hidden = true; return; }
+  const tf = titleField(), ttl = tf >= 0 && D.fields[tf].values[i] ? `<div class="ttl">${esc(D.fields[tf].values[i])}</div>` : "";
+  t.innerHTML = `<div class="meta"><span>${esc(D.id[i])}</span>${fieldBits(i, false)}${topicChip(i)}</div>${ttl}<div>${esc(D.snippet[i])}</div>`;
+  t.hidden = false;
+  const r = $("main").getBoundingClientRect(), tw = t.offsetWidth, th = t.offsetHeight;
+  let x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
+  if (x + tw > r.width - 8) x = Math.max(8, ev.clientX - r.left - tw - 14);
+  if (y + th > r.height - 8) y = Math.max(8, ev.clientY - r.top - th - 14);
+  t.style.left = x + "px"; t.style.top = y + "px";
+}
+const queryRegex = (q, flags) => new RegExp(`\\b${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}`, flags);
+const NB = [[-1, 0, "←"], [1, 0, "→"], [0, -1, "↑"], [0, 1, "↓"]];
+function neighbor(i, dx, dy) {
+  const x = X[i] + dx, y = Y[i] + dy;
+  return x < 0 || y < 0 || x >= W || y >= H ? -1 : cellIndex[y * W + x];
+}
+async function openReader(i) {
+  state.sel = i; draw();
+  const R = $("reader"); R.hidden = false;
+  const tf = titleField();
+  const topics = D.topics.map(lv => `<span>${esc(lv.name)}: ${esc(lv.names[lv.labels[i]])}</span>`).join("");
+  R.innerHTML = `<button class="close" id="rclose">Close</button><h2>${esc(tf >= 0 && D.fields[tf].values[i] ? D.fields[tf].values[i] : D.id[i])}</h2>
+    <div class="meta"><span>${esc(D.id[i])}</span>${fieldBits(i, false)}</div><div class="meta">${topics}</div>
+    <p id="rtext">Loading…</p><h3>Grid neighbors</h3><div class="nbrs" id="nbrs"></div>`;
+  $("rclose").onclick = closeReader;
+  for (const [dx, dy, arrow] of NB) {
+    const j = neighbor(i, dx, dy); if (j < 0) continue;
+    const b = document.createElement("button");
+    b.innerHTML = `<div class="meta"><span class="dir">${arrow}</span>${fieldBits(j, false)}${topicChip(j)}</div>${esc(D.snippet[j])}`;
+    b.onclick = () => openReader(j); $("nbrs").append(b);
+  }
+  let txt;
+  try { txt = await textOf(i); } catch (e) { txt = D.snippet[i] + "\n\n(Full text could not be loaded: " + e.message + ")"; }
+  if (state.sel !== i) return;
+  let html = esc(txt);
+  if (state.q) html = html.replace(queryRegex(state.q, "gi"), m => `<mark>${m}</mark>`);
+  $("rtext").innerHTML = html;
+  R.scrollTop = 0;
+}
+function closeReader() { $("reader").hidden = true; state.sel = -1; draw(); }
+
+// ---- search ------------------------------------------------------------------------------------------
+let searchTimer, allLoaded = false;
+async function runSearch() {
+  const q = $("q").value.trim(); state.q = q;
+  if (!q) { state.matches = null; $("qmeta").textContent = ""; renderLegend(); paint(); return; }
+  if (!allLoaded) {
+    let done = 0;
+    $("qmeta").textContent = `Loading texts… 0/${D.chunks}`;
+    try {
+      await Promise.all([...Array(D.chunks).keys()].map(c => loadChunk(c).then(() => { $("qmeta").textContent = `Loading texts… ${++done}/${D.chunks}`; })));
+    } catch (e) { $("qmeta").textContent = e.message; return; }
+    allLoaded = true;
+    if (state.q !== q) return;
+  }
+  const re = queryRegex(q, "i"), m = new Uint8Array(N); let n = 0;
+  for (let i = 0; i < N; i++) if (re.test(docText[i])) { m[i] = 1; n++; }
+  state.matches = m;
+  $("qmeta").textContent = `${n.toLocaleString()} of ${N.toLocaleString()} texts match (${(100 * n / N).toFixed(1)}%)`;
+  if (state.mode !== "search") { state.mode = "search"; state.focus = null; $("m-search").checked = true; }
+  renderLegend(); paint();
+}
+
+// ---- interaction ---------------------------------------------------------------------------------------
+function cellAt(ev) {
+  const r = cv.getBoundingClientRect(), gx = Math.floor((ev.clientX - r.left - view.tx) / view.s), gy = Math.floor((ev.clientY - r.top - view.ty) / view.s);
+  return gx >= 0 && gx < W && gy >= 0 && gy < H ? cellIndex[gy * W + gx] : -1;
+}
+function setupEvents() {
+  $("modes").addEventListener("change", e => { state.mode = e.target.value; state.focus = null; renderLegend(); paint(); });
+  $("q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 300); });
+  $("labels").addEventListener("change", e => { state.labels = e.target.checked; draw(); });
+  const maxS = () => Math.max(160, Math.min(cv.clientWidth, cv.clientHeight) / 2);
+  const zoomAt = (f, cx, cy) => {
+    const r = cv.getBoundingClientRect(), minS = Math.min(1, .5 * Math.min(r.width / W, r.height / H));
+    const ns = Math.max(minS, Math.min(maxS(), view.s * f)); f = ns / view.s;
+    view.tx = cx - (cx - view.tx) * f; view.ty = cy - (cy - view.ty) * f; view.s = ns; draw();
+  };
+  const mid = () => { const r = cv.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
+  $("zin").onclick = () => zoomAt(1.5, ...mid()); $("zout").onclick = () => zoomAt(1 / 1.5, ...mid()); $("zfit").onclick = fit;
+  cv.addEventListener("wheel", e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY * .0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  const ptrs = new Map(); let drag = null, moved = false, pinch = null;
+  cv.addEventListener("pointerdown", e => {
+    cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, e); drag = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty }; moved = false;
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: view.s }; }
+  });
+  cv.addEventListener("pointermove", e => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, e);
+    if (pinch && ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()], r = cv.getBoundingClientRect(), d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      zoomAt(pinch.s * d / pinch.d / view.s, (a.clientX + b.clientX) / 2 - r.left, (a.clientY + b.clientY) / 2 - r.top); moved = true; return;
+    }
+    if (drag && ptrs.size === 1) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (moved) { view.tx = drag.tx + dx; view.ty = drag.ty + dy; $("tip").hidden = true; draw(); return; }
+    }
+    const i = cellAt(e); if (i !== state.hover) { state.hover = i; draw(); } showTip(e, i);
+  });
+  const end = e => {
+    ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null;
+    if (drag && !moved && e.type === "pointerup") { const i = cellAt(e); if (i >= 0) openReader(i); }
+    if (!ptrs.size) drag = null;
+  };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  cv.addEventListener("pointerleave", () => { state.hover = -1; $("tip").hidden = true; draw(); });
+  document.addEventListener("keydown", e => {
+    if (state.sel < 0 || e.target.closest("input")) return;
+    if (e.key === "Escape") return closeReader();
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!d) return;
+    const j = neighbor(state.sel, ...d); e.preventDefault();
+    if (j >= 0) {
+      openReader(j);
+      const r = cv.getBoundingClientRect(), px = view.tx + X[j] * view.s, py = view.ty + Y[j] * view.s; // keep it on screen
+      if (px < 0 || py < 0 || px + view.s > r.width || py + view.s > r.height) { view.tx += r.width / 2 - px; view.ty += r.height / 2 - py; draw(); }
+    }
+  });
+  window.addEventListener("resize", resize);
+  const repaint = () => { modes = buildModes(); renderLegend(); paint(); };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
+  new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+}
+
+(async function init() {
+  try {
+    if (!window.TEXTGRID_DATA) throw new Error("data.js was not loaded");
+    if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot unpack the data; use a current Chrome, Firefox, Safari or Edge");
+    D = await unpack(window.TEXTGRID_DATA);
+    delete window.TEXTGRID_DATA;
+  } catch (e) {
+    $("loading").textContent = `Could not load the data (${e.message}). Keep index.html, data.js and the texts folder together. `
+      + `On a Mac, a browser may also be blocked from reading files in Documents, Desktop or Downloads: move the folder elsewhere, `
+      + `serve it from a web server, or allow the browser under System Settings > Privacy & Security > Files and Folders.`;
+    return;
+  }
+  N = D.n; W = D.width; H = D.height;
+  X = new Int32Array(N); Y = new Int32Array(N); cellIndex = new Int32Array(W * H).fill(-1);
+  for (let i = 0; i < N; i++) { X[i] = D.cell[i] % W; Y[i] = Math.floor(D.cell[i] / W); cellIndex[D.cell[i]] = i; }
+  docText = new Array(N); cellLum = new Float32Array(N);
+  img.width = W; img.height = H;
+  document.title = D.title; $("title").textContent = D.title;
+  if (D.description) { $("desc").textContent = D.description; $("desc").hidden = false; }
+  $("stats").textContent = `${N.toLocaleString()} texts · ${W}×${H} grid · ${D.source}\nembeddings: ${D.model.split("/").pop()} · layout: ${D.projection.split("(")[0]} + ShuffleSnap`;
+  $("stats").style.whiteSpace = "pre-line";
+  $("labels-sec").hidden = !D.topics.length;
+  modes = buildModes();
+  state.mode = modes[0].id;
+  $("loading").remove();
+  computeLabels(); renderModes(); renderFilters(); renderLegend(); setupEvents(); resize(); fit(); paint();
+})();
+</script>
+</body>
+</html>

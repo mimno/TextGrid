@@ -1,0 +1,24 @@
+[project]
+name = "textgrid"
+version = "0.1.0"
+description = "Lay out a collection of texts on a grid by semantic similarity and write a standalone web viewer"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.5.5",
+    "scikit-learn>=1.10.0",
+    "sentence-transformers>=6.3.0",
+    "shufflesnap>=0.6.0",
+    "umap-learn>=0.6.0",
+]
+
+[project.scripts]
+textgrid = "textgrid.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""

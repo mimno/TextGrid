@@ -1,0 +1,20 @@
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+dist/
+
+# Corpora and embeddings (kept out of the repo)
+aha.txt
+arxiv_abstracts.tsv
+*.npy
+*.npy.ids
+*.npz
+data/
+
+# Generated viewers
+web/
+*_grid/
+output/
+
+.DS_Store
