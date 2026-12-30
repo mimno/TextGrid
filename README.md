@@ -5,6 +5,9 @@ TextGrid reads a file of texts, embeds them, and gives each text its own cell in
 similar texts sit next to each other. The result is a standalone web viewer: a folder you can
 open from disk or copy to any static web server.
 
+**Example:** [21,852 arXiv abstracts](https://mimno.github.io/TextGrid-arxiv/)
+([source](https://github.com/mimno/TextGrid-arxiv)).
+
 - **Color by** topic (one or two levels of clusters, labeled with distinctive words), any
   metadata column in your file, search matches, text length, or how far each text had to move
   to get a cell.
